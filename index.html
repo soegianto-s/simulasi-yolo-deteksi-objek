@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulasi Deteksi Objek YOLO — You Only Look Once (YOLOv8)</title>
+<style>
+  .viz-root {
+    --surface-1: #1a1a19; --plane: #0d0d0d; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --text-muted: #898781; --gridline: #2c2c2a; --axis: #383835;
+    --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-2: #199e70;
+    --series-5: #9085e9; --series-6: #e66767;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--plane); color: var(--text-primary);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plane); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 20px; margin-bottom: 20px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--text-secondary); font-size: 13px; }
+  .badge { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border);
+           border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+  .tabs { display: inline-flex; gap: 4px; background: var(--surface-1); border: 1px solid var(--border);
+          border-radius: 10px; padding: 4px; margin-bottom: 18px; flex-wrap: wrap; }
+  .tabs button { background: none; border: none; color: var(--text-secondary); font: inherit; font-size: 13px;
+                 font-weight: 500; padding: 7px 16px; border-radius: 7px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--text-primary); background: rgba(57,135,229,0.14);
+                                       box-shadow: inset 0 -2px 0 var(--series-1); }
+  .panel { display: none; gap: 16px; align-items: start; }
+  .panel.active { display: block; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .card + .card { margin-top: 14px; }
+  .card h3 { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .card h3 .hint { color: var(--text-muted); font-weight: 400; }
+  .card canvas { width: 100%; background: var(--plane);
+      border: 1px solid var(--border); border-radius: 10px; }
+  #cv-demo { max-height: 560px; object-fit: contain; }
+  .card video { width: 100%; border: 1px solid var(--border); border-radius: 10px; background: #000; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  @media (max-width: 900px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+  .tile .lbl { font-size: 11px; color: var(--text-muted); }
+  .tile .val { font-size: 18px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .dlt { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+  .ctl { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 150px 56px 1fr; gap: 8px; align-items: center; }
+  .row label { font-size: 12px; color: var(--text-secondary); }
+  .row output { font-size: 12px; color: var(--text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--series-1); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  button.act { background: none; border: 1px solid var(--border); color: var(--text-primary); font: inherit;
+               font-size: 12px; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+  button.act:hover { border-color: var(--text-muted); }
+  button.act.primary { border-color: rgba(57,135,229,0.55); color: var(--series-1); }
+  button.act.on { background: rgba(57,135,229,0.16); border-color: rgba(57,135,229,0.7); color: var(--text-primary); }
+  button.act:disabled { opacity: 0.45; cursor: not-allowed; }
+  .seg { display: inline-flex; gap: 4px; background: var(--plane); border: 1px solid var(--border);
+         border-radius: 8px; padding: 3px; }
+  .seg button { background: none; border: none; color: var(--text-secondary); font: inherit; font-size: 12px;
+                padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+  .seg button.on { background: rgba(57,135,229,0.16); color: var(--text-primary); }
+  .status { font-size: 12.5px; color: var(--text-secondary); line-height: 1.7; background: var(--plane);
+            border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
+  .status.err { border-color: rgba(230,103,103,0.6); color: #f0b4b4; }
+  .status.ok { border-color: rgba(25,158,112,0.6); }
+  .teori { margin-top: 16px; }
+  .teori h3 { font-size: 14px; color: var(--text-primary); margin: 20px 0 8px; font-weight: 600; }
+  .teori h3:first-child { margin-top: 0; }
+  .teori h4 { font-size: 12.5px; color: var(--text-secondary); margin: 16px 0 6px; font-weight: 600; }
+  .teori p, .teori li { font-size: 13px; color: var(--text-secondary); line-height: 1.75; margin: 8px 0; }
+  .teori b { color: var(--text-primary); font-weight: 600; }
+  .teori ul, .teori ol { padding-left: 20px; }
+  .eq { background: var(--plane); border: 1px solid var(--border); border-radius: 10px;
+        padding: 14px 18px; overflow-x: auto; margin: 10px 0; font-size: 15px; }
+  .note { border-left: 2px solid var(--series-1); background: rgba(57,135,229,0.07);
+          padding: 10px 14px; margin: 12px 0; font-size: 12.5px; color: var(--text-secondary);
+          line-height: 1.7; border-radius: 0 8px 8px 0; }
+  .mis { border-left: 2px solid var(--series-6); background: rgba(230,103,103,0.08);
+         padding: 10px 14px; margin: 12px 0; font-size: 12.5px; color: var(--text-secondary);
+         line-height: 1.7; border-radius: 0 8px 8px 0; }
+  .ref { border-left: 2px solid var(--text-muted); background: rgba(255,255,255,0.03);
+         padding: 10px 14px; margin: 12px 0; font-size: 12.5px; color: var(--text-secondary);
+         line-height: 1.7; border-radius: 0 8px 8px 0; }
+  .teori a { color: var(--series-1); text-decoration: none; border-bottom: 1px solid rgba(57,135,229,0.4); }
+  .lang { display: inline-block; font-size: 11px; color: var(--text-muted); border: 1px solid var(--border);
+          border-radius: 999px; padding: 2px 10px; margin: 4px 0 0; }
+  pre.code { background: var(--plane); border: 1px solid var(--border); border-radius: 10px;
+             padding: 12px 0; overflow-x: auto; margin: 8px 0 14px; }
+  pre.code code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+                  font-size: 12px; line-height: 1.65; color: var(--text-secondary); }
+  .ln { display: block; padding: 0 16px 0 12px; white-space: pre; }
+  .ln .no { display: inline-block; width: 28px; margin-right: 14px; text-align: right;
+            color: var(--text-muted); font-variant-numeric: tabular-nums; user-select: none; }
+  .ln b { color: var(--series-1); font-weight: 600; }
+  .ln .cmt { color: var(--text-muted); }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--text-secondary); margin: 10px 0; }
+  table.cmp th, table.cmp td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; }
+  table.cmp th { color: var(--text-primary); background: rgba(255,255,255,0.04); }
+  ul.hasil { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.9; }
+  ul.hasil li b { color: var(--text-primary); }
+  ul.hasil .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
+  footer { margin-top: 26px; font-size: 11px; color: var(--text-muted); line-height: 1.7; }
+  footer a { color: var(--series-1); }
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+</head>
+<body class="viz-root">
+<a href="index.html" download="simulasi-yolo-deteksi-objek.html" style="display:block;text-align:center;background:#3987e5;color:#fff;font-weight:700;font-size:16px;padding:14px 18px;text-decoration:none">Unduh kode sumber (index.html)</a>
+<div class="wrap">
+
+  <header>
+    <h1>Simulasi Deteksi Objek YOLO — You Only Look Once (YOLOv8)</h1>
+    <span class="sub">Satu kali lihat, semua objek ketemu: dari piksel, grid, sampai kotak + nama + confidence</span>
+    <span class="badge">Sistem Cerdas · Bab 10 · Visi Komputer</span>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button id="tab-demo" role="tab" aria-selected="true">Demo Deteksi</button>
+    <button id="tab-cara" role="tab" aria-selected="false">Cara Kerja YOLO</button>
+    <button id="tab-rumus" role="tab" aria-selected="false">Rumus &amp; Kode</button>
+  </div>
+
+  <!-- ================= TAB 1: DEMO ================= -->
+  <section class="panel active" id="panel-demo">
+    <div class="card">
+      <h3>Citra &amp; hasil deteksi <span class="hint">— kotak berwarna = objek terdeteksi (model YOLOv8n asli, jalan di peramban ini)</span></h3>
+      <canvas id="cv-demo" width="810" height="1080"></canvas>
+      <video id="vid-webcam" autoplay playsinline muted style="display:none;margin-top:10px"></video>
+      <div class="status" id="cv-status">Memuat ONNX Runtime Web dari CDN… mohon tunggu sebentar.</div>
+    </div>
+    <div class="stats">
+      <div class="tile"><div class="lbl">Status model</div><div class="val" id="st-model" style="font-size:14px">memuat…</div><div class="dlt">YOLOv8n · Ultralytics 2023 · ONNX</div></div>
+      <div class="tile"><div class="lbl">Objek terdeteksi</div><div class="val" id="st-jumlah">–</div><div class="dlt">kotak pada citra</div></div>
+      <div class="tile"><div class="lbl">Waktu inferensi</div><div class="val" id="st-waktu">–</div><div class="dlt">sekali jalan model (ms)</div></div>
+      <div class="tile"><div class="lbl">Confidence rata-rata</div><div class="val" id="st-conf">–</div><div class="dlt">rata-rata kotak yang lolos</div></div>
+    </div>
+    <div class="stats" style="margin-top:10px">
+      <div class="tile"><div class="lbl">FPS (mode webcam)</div><div class="val" id="st-fps">–</div><div class="dlt">deteksi per detik, webcam saja</div></div>
+      <div class="tile"><div class="lbl">Kandidat sebelum NMS</div><div class="val" id="st-kandidat">–</div><div class="dlt">kotak mentah di atas ambang confidence</div></div>
+      <div class="tile"><div class="lbl">Ukuran input model</div><div class="val" id="st-input" style="font-size:14px">640 × 640</div><div class="dlt">citra diperkecil ke ukuran ini, lalu diumpan ke model 640 × 640</div></div>
+      <div class="tile"><div class="lbl">Kelas yang dikenali</div><div class="val" id="st-kelas" style="font-size:14px">80 kelas COCO</div><div class="dlt">orang, mobil, bus, hewan, benda, …</div></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Sumber citra</h3>
+      <div class="btns">
+        <button class="act primary" id="btn-contoh">Gambar contoh bawaan</button>
+        <button class="act" id="btn-unggah">Unggah gambar sendiri</button>
+        <input type="file" id="input-file" accept="image/*" style="display:none">
+        <button class="act" id="btn-webcam">Nyalakan webcam</button>
+        <button class="act" id="btn-foto" disabled>Ambil foto dari webcam &amp; deteksi</button>
+        <button class="act primary" id="btn-deteksi" disabled>Deteksi objek</button>
+      </div>
+      <p style="font-size:12px;color:var(--text-muted);line-height:1.7;margin:10px 0 0">Gambar contoh adalah foto demo resmi Ultralytics (bus kota + pejalan kaki) — dipakai supaya hasilnya bisa dibandingkan dengan demo YOLO di mana pun. Unggahan dan webcam hanya diproses di peramban ini dan tidak dikirim ke server mana pun. Bila kamera ditolak atau tidak ada, webcam tidak dapat dipakai — coba unggah gambar saja.</p>
+      <ul class="hasil" id="daftar-hasil"></ul>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Parameter YOLO — geser dan lihat hasilnya langsung berubah</h3>
+      <div class="ctl">
+        <div class="row"><label for="sl-conf">Ambang confidence</label><output id="ov-conf">0,25</output><input id="sl-conf" type="range" min="0.05" max="0.90" step="0.05" value="0.25"></div>
+        <div class="row"><label for="sl-iou">Ambang IoU (NMS)</label><output id="ov-iou">0,45</output><input id="sl-iou" type="range" min="0.10" max="0.90" step="0.05" value="0.45"></div>
+        <div class="row"><label>Ukuran input</label><output id="ov-input">640</output><span class="seg" id="seg-input">
+          <button data-v="320">320</button><button data-v="416">416</button><button data-v="640" class="on">640</button>
+        </span></div>
+        <div class="row"><label for="ck-raw">Tampilkan kotak mentah</label><output id="ov-raw">mati</output><input id="ck-raw" type="checkbox" style="justify-self:start;accent-color:var(--series-1)"></div>
+      </div>
+      <p style="font-size:12px;color:var(--text-muted);line-height:1.7;margin:10px 0 0">Menggeser slider langsung menjalankan ulang deteksi pada citra yang sedang tampil (bila model sudah siap). Coba confidence 0,90 pada gambar contoh: hanya objek yang sangat yakin yang tersisa — orang di tepi kiri (43%) hilang. Coba IoU 0,90: kotak ganda yang tadinya dibuang NMS bisa muncul kembali. Centang "kotak mentah" untuk melihat semua kandidat sebelum NMS (kotak tipis merah muda) — itulah yang dibersihkan NMS. Ukuran input 320 lebih cepat, 640 lebih teliti.</p>
+    </div>
+    <div class="card teori">
+      <h3>Cara membaca hasil demo</h3>
+      <p>Model melihat citra <b>satu kali saja</b> dan langsung mengeluarkan semua kotak sekaligus — tidak ada jendela geser seperti detektor klasik. Setiap kotak membawa <b>nama kelas</b> (80 kelas COCO, diterjemahkan ke Bahasa Indonesia di daftar hasil) dan <b>confidence</b>: seberapa yakin model bahwa di dalam kotak itu memang ada objek tersebut. Kotak yang tumpang tindih untuk objek yang sama dibersihkan oleh <b>NMS</b> — hanya kotak paling yakin yang dipertahankan.</p>
+      <div class="note"><b>Eksperimen:</b> (1) jalankan deteksi pada gambar contoh dengan parameter default — berapa objek yang ditemukan, dan apa saja? (2) naikkan confidence ke 0,90 — objek mana yang hilang duluan, dan mengapa? (3) naikkan ambang IoU ke 0,90 — apakah muncul kotak ganda pada objek yang sama? (4) nyalakan "kotak mentah" — berapa kandidat yang dibuang NMS? (5) unggah foto Anda sendiri atau nyalakan webcam dan bandingkan hasilnya.</div>
+      <div class="mis"><b>⚠️ Batasan yang jujur:</b> YOLOv8n adalah model <b>nano</b> — varian terkecil YOLOv8 (sekitar 3,2 juta parameter), dipilih supaya bisa jalan di peramban. Ia bisa salah: objek kecil atau tertutup sebagian bisa terlewat, dan kadang salah memberi nama kelas. Di peramban, inferensi memakai CPU (WebAssembly) sehingga butuh ratusan milidetik per gambar — belum benar-benar real-time seperti di GPU. Varian yang lebih besar (YOLOv8s/m/l/x) lebih akurat tetapi terlalu berat untuk peramban.</div>
+    </div>
+  </section>
+
+  <!-- ================= TAB 2: CARA KERJA ================= -->
+  <section class="panel" id="panel-cara">
+    <div class="card">
+      <h3>Visualisasi cara kerja — grid, kotak mentah, dan NMS <span class="hint">— memakai hasil deteksi terakhir dari tab Demo</span></h3>
+      <canvas id="cv-grid" width="810" height="1080" style="max-height:560px;object-fit:contain"></canvas>
+      <div class="btns" style="margin-top:10px">
+        <span class="seg" id="seg-grid">
+          <button data-v="20" class="on">Grid 20 × 20</button><button data-v="40">Grid 40 × 40</button><button data-v="80">Grid 80 × 80</button>
+        </span>
+        <span class="seg" id="seg-mode">
+          <button data-v="nms" class="on">Sesudah NMS</button><button data-v="raw">Sebelum NMS (mentah)</button>
+        </span>
+      </div>
+      <p style="font-size:12px;color:var(--text-muted);line-height:1.7;margin:10px 0 0">Grid 20 × 20 adalah skala paling kasar dari tiga skala YOLOv8 (untuk input 640: grid 80 × 80, 40 × 40, dan 20 × 20). Titik putih menandai pusat objek — sel grid yang berisi pusat itulah yang "bertanggung jawab" memprediksi objek tersebut. Mode "sebelum NMS" menampilkan semua kandidat mentah (kotak tipis) — perhatikan berapa banyak kotak yang menumpuk pada satu objek yang sama. Mode "sesudah NMS" hanya menyisakan satu kotak per objek.</p>
+    </div>
+    <div class="card teori">
+      <h3>Materi — YOLO: You Only Look Once</h3>
+      <div class="ref"><b>Kejujuran soal buku:</b> buku <i>Sistem Cerdas</i> Bab 10 menyebut <b>opencv-python</b> di awal bab untuk visi komputer dan citra medis, <b>tetapi buku tidak punya pasal khusus tentang YOLO</b>. YOLO di halaman ini adalah <b>detektor deep learning modern dalam tema visi komputer Bab 10</b> — bukan materi dari satu pasal tertentu di buku. Semua penjelasan teknis di bawah ini merujuk pada makalah dan dokumentasi aslinya, bukan pada pasal buku. YOLO juga dipakai di skripsi penghitungan telur berbasis YOLOv8 di lingkungan kita — contoh nyata bahwa metode ini bukan sekadar teori.</div>
+
+      <h4>1. Masalahnya: deteksi objek itu mahal</h4>
+      <p>Deteksi objek berarti menjawab dua pertanyaan sekaligus: <b>di mana</b> objeknya (kotak pembatas) dan <b>apa</b> objeknya (kelas). Detektor klasik menggeser sebuah jendela kecil ke seluruh citra, pada banyak skala, lalu mengklasifikasi tiap jendela satu per satu — ribuan klasifikasi untuk satu citra. Hasilnya akurat, tetapi lambat. Untuk video real-time (mis. kamera mobil atau kamera penghitung telur di kandang), cara itu terlalu lambat.</p>
+
+      <h4>2. Ide YOLO: lihat sekali, jawab semuanya</h4>
+      <p><b>YOLO (You Only Look Once)</b> diperkenalkan oleh Joseph Redmon, Santosh Divvala, Ross Girshick, dan Ali Farhadi pada <b>CVPR 2016</b>. Idenya radikal: perlakukan deteksi sebagai <b>satu masalah regresi tunggal</b>. Satu jaringan saraf melihat seluruh citra <b>satu kali</b> (single pass) dan langsung mengeluarkan semua kotak beserta kelasnya — tidak ada jendela geser, tidak ada klasifikasi berulang. YOLO pertama berjalan <b>45 frame per detik</b> pada GPU Titan X, dengan akurasi yang saat itu mengejutkan untuk kecepatan tersebut. Sejak itu YOLO berkembang lewat banyak versi; <b>YOLOv8</b> (Ultralytics, <b>2023</b>) adalah generasi yang dipakai demo ini — <b>anchor-free</b> (tidak lagi memakai kotak jangkar bawaan) dan tersedia dalam ukuran nano sampai extra-large.</p>
+
+      <h4>3. Grid: citra dibagi petak-petak</h4>
+      <p>YOLO membagi citra menjadi grid <b>S × S</b>. Sel grid yang berisi <b>pusat</b> sebuah objek bertanggung jawab mendeteksi objek itu. Tiap sel memprediksi beberapa kotak pembatas (koordinat pusat, lebar, tinggi), satu skor <b>confidence</b> per kotak, dan peluang tiap kelas. Pada YOLOv8, prediksi dilakukan pada <b>tiga skala sekaligus</b> (untuk input 640: grid 80 × 80 untuk objek kecil, 40 × 40 untuk objek sedang, 20 × 20 untuk objek besar) — karena itulah YOLOv8 jauh lebih baik mendeteksi objek kecil daripada YOLO pertama yang hanya memakai satu grid 7 × 7.</p>
+      <div class="eq">$$ \text{tiap sel grid} \;\to\; (x, y, w, h,\; \text{confidence},\; P(\text{kelas}_1), \dots, P(\text{kelas}_{80})) $$</div>
+
+      <h4>4. Confidence: yakin ada objek, dan yakin kotaknya pas</h4>
+      <p>Skor confidence sebuah kotak didefinisikan sebagai peluang ada objek di kotak itu, dikali seberapa pas kotak itu dengan objek sebenarnya (diukur dengan IoU — lihat tab Rumus). Saat inferensi, kotak dengan confidence di bawah ambang langsung dibuang — itulah yang Anda atur dengan slider <b>ambang confidence</b> di tab Demo.</p>
+      <div class="eq">$$ \text{confidence} = P(\text{objek}) \times \text{IoU}_{\text{prediksi, sebenarnya}} $$</div>
+
+      <h4>5. NMS: dari puluhan kotak menjadi satu per objek</h4>
+      <p>Satu objek biasanya diprediksi oleh banyak sel sekaligus, sehingga sebelum dibersihkan ada <b>puluhan kotak yang menumpuk</b> pada objek yang sama (pada gambar contoh: 46 kandidat mentah untuk 5 objek). <b>Non-Maximum Suppression (NMS)</b> membersihkannya: urutkan kotak dari confidence tertinggi, pertahankan yang teratas, lalu buang semua kotak lain yang tumpang tindih dengannya (IoU di atas ambang). Ulangi sampai habis. Ambang IoU yang Anda geser di tab Demo mengatur seberapa besar tumpang tindih yang masih ditoleransi sebelum sebuah kotak dibuang.</p>
+      <table class="cmp">
+        <tr><th>Parameter</th><th>Arti</th><th>Efek bila dinaikkan</th><th>Default demo</th></tr>
+        <tr><td><b>Ambang confidence</b></td><td>Skor minimum agar sebuah kotak dipertimbangkan</td><td>Makin besar makin sedikit kotak (hanya yang sangat yakin), objek ragu-ragu hilang</td><td>0,25</td></tr>
+        <tr><td><b>Ambang IoU (NMS)</b></td><td>Tumpang tindih maksimum yang ditoleransi antar kotak</td><td>Makin besar makin banyak kotak ganda yang lolos (NMS makin pemaaf)</td><td>0,45</td></tr>
+        <tr><td><b>Ukuran input</b></td><td>Citra diperkecil ke ukuran ini sebelum masuk model</td><td>Makin besar makin teliti (terutama objek kecil); waktu inferensi hampir sama karena model tetap berjalan pada 640 × 640</td><td>640</td></tr>
+      </table>
+      <div class="note"><b>Analogi Fisika:</b> NMS seperti memilih puncak tertinggi di antara bukit-bukit yang berdekatan — bila dua puncak terlalu dekat (tumpang tindih besar), yang lebih rendah dianggap bayangan dari yang lebih tinggi, bukan puncak baru. Ambang IoU adalah definisi "terlalu dekat" itu.</div>
+      <div class="note"><b>Eksperimen di tab Cara Kerja:</b> jalankan deteksi dulu di tab Demo, lalu buka tab ini. (1) Ganti grid 20 × 20 ke 80 × 80 — perhatikan selnya mengecil; pusat objek jatuh di sel yang mana? (2) Beralih ke mode "sebelum NMS" — hitung berapa kotak mentah yang menumpuk pada bus. (3) Kembali ke tab Demo, naikkan ambang IoU ke 0,90, deteksi ulang, lalu lihat lagi tab ini — apakah kotak ganda bertambah?</div>
+    </div>
+  </section>
+
+  <!-- ================= TAB 3: RUMUS & KODE ================= -->
+  <section class="panel" id="panel-rumus">
+    <div class="card teori">
+      <h3>Semua rumus modul ini</h3>
+      <h4>IoU — Intersection over Union (ukuran tumpang tindih dua kotak)</h4>
+      <p>IoU adalah luas irisan dua kotak dibagi luas gabungannya. Nilainya 0 bila tidak bersentuhan sama sekali, dan 1 bila kedua kotak identik. IoU dipakai di dua tempat: mengukur seberapa pas sebuah prediksi (saat melatih), dan memutuskan kotak mana yang dibuang NMS (saat inferensi).</p>
+      <div class="eq">$$ \text{IoU}(A, B) = \frac{|A \cap B|}{|A \cup B|} \qquad 0 \le \text{IoU} \le 1 $$</div>
+      <h4>Skor akhir sebuah kotak</h4>
+      <p>Yang ditampilkan sebagai persentase pada kotak adalah skor kelas terbaik: peluang kelas yang paling mungkin, dikali confidence kotak itu. Kotak hanya ditampilkan bila skor ini melewati ambang confidence.</p>
+      <div class="eq">$$ \text{skor} = \max_{c}\, P(\text{kelas}_c) \times \text{confidence} \qquad \text{tampilkan bila skor} \ge \text{ambang} $$</div>
+      <h4>Letterbox — menjaga bentuk citra saat diubah ukuran</h4>
+      <p>Model YOLOv8n mengharapkan input persegi 640 × 640. Citra contoh berukuran 810 × 1080 (tegak) tidak bisa diregang begitu saja — diregang akan mengubah bentuk objek. Maka citra diperkecil dengan <b>mempertahankan rasio aspek</b>, lalu sisanya diisi bantalan abu-abu (nilai 114). Setelah deteksi, koordinat kotak dikembalikan ke ukuran citra asli dengan membalik skala dan bantalan itu.</p>
+      <div class="eq">$$ \text{skala} = \min\left(\frac{640}{W}, \frac{640}{H}\right) \qquad x_{\text{asli}} = \frac{x_{\text{model}} - \text{bantalan}_x}{\text{skala}} $$</div>
+      <h4>Algoritma NMS (langkah demi langkah)</h4>
+      <ol>
+        <li>Buang semua kotak dengan confidence di bawah ambang.</li>
+        <li>Urutkan kotak yang tersisa dari confidence tertinggi ke terendah.</li>
+        <li>Ambil kotak teratas, pertahankan; buang semua kotak lain yang IoU-nya dengan kotak ini di atas ambang IoU.</li>
+        <li>Ulangi langkah 3 untuk kotak berikutnya yang belum dibuang, sampai habis.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Kode Python lengkap — deteksi objek dengan YOLOv8 (Ultralytics)</h3>
+      <span class="lang">Python (ultralytics, baris bernomor)</span>
+      <pre class="code" id="kode-py"></pre>
+      <p style="font-size:12px;color:var(--text-muted);line-height:1.7;margin:6px 0 0">Tiga baris intinya: buat model dari <code>yolov8n.pt</code>, panggil <code>predict</code> dengan ambang confidence dan IoU, lalu baca <code>result.boxes</code> (koordinat kotak, confidence, dan kelas). Pustaka Ultralytics mengunduh bobot <code>yolov8n.pt</code> otomatis pada pemakaian pertama.</p>
+    </div>
+    <div class="card">
+      <h3>Kode JavaScript yang setara — inti demo halaman ini</h3>
+      <span class="lang">JavaScript (onnxruntime-web, baris bernomor)</span>
+      <pre class="code" id="kode-js"></pre>
+      <p style="font-size:12px;color:var(--text-muted);line-height:1.7;margin:6px 0 0">Perbedaan penting dengan Python: modelnya berupa berkas <code>yolov8n.onnx</code> (bukan <code>.pt</code>), dijalankan oleh ONNX Runtime Web di peramban; citra harus diubah sendiri menjadi tensor (letterbox → normalisasi 0–1 → susun kanal RGB) dan keluaran mentah <code>[1, 84, 8400]</code> harus diuraikan sendiri menjadi kotak + NMS — pustaka Ultralytics tidak ada di peramban, jadi semua langkah itu ditulis eksplisit di halaman ini.</p>
+    </div>
+    <div class="card teori">
+      <h3>Latihan</h3>
+      <ol>
+        <li>Dua kotak berukuran sama 100 × 100 piksel, bergeser 50 piksel sehingga irisannya 100 × 50. Berapa IoU-nya? Apakah kotak kedua akan dibuang NMS bila ambang IoU 0,45?
+          <i>(Irisan 5.000, gabungan 10.000 + 10.000 − 5.000 = 15.000, IoU = 0,33 — di bawah 0,45, jadi TIDAK dibuang.)</i></li>
+        <li>Mengapa menaikkan ambang confidence dari 0,25 ke 0,90 menghilangkan orang di tepi kiri gambar contoh, tetapi bus dan dua orang di depan tetap ada?
+          <i>(Orang tepi kiri hanya terdeteksi sebagian (43%) — model kurang yakin. Bus dan dua orang depan utuh dan jelas, confidence 84–89%.)</i></li>
+        <li>Sebuah citra 1920 × 1080 diubah ke input 640 × 640 dengan letterbox. Berapa skalanya, dan berapa lebar bantalan di kiri-kanan?
+          <i>(Skala = min(640/1920, 640/1080) = 1/3; lebar jadi 640, tinggi 360; bantalan atas-bawah (640−360)/2 = 140 piksel tiap sisi, kiri-kanan 0.)</i></li>
+        <li>Mengapa YOLOv8 memprediksi pada tiga skala grid sekaligus, bukan satu grid seperti YOLO pertama?
+          <i>(Objek kecil butuh sel grid kecil — pada grid 20 × 20, objek kecil bisa jatuh dalam satu sel bersama objek lain dan terlewat; grid 80 × 80 memisahkannya.)</i></li>
+      </ol>
+      <div class="note"><b>Kaitan dengan materi lain:</b> NMS adalah contoh <b>penyaringan serakah (greedy filtering)</b> — ambil yang terbaik, buang yang mirip, ulangi. Prinsip yang sama muncul di banyak tempat: memilih puncak pada spektrum, atau memilih kandidat terbaik yang tidak saling tumpang tindih. Letterbox adalah contoh <b>menjaga rasio aspek</b> — distorsi bentuk merusak pengukuran, sama seperti pada kalibrasi citra.</div>
+      <div class="note"><b>Kaitan dengan skripsi:</b> YOLOv8 yang sama dipakai untuk penghitungan telur (YOLOv8 mendeteksi tiap telur sebagai satu objek, lalu jumlah kotaknya adalah jumlah telur). Bedanya dengan demo ini hanya pada data latihnya — modelnya dilatih ulang pada foto telur, bukan pada 80 kelas COCO.</div>
+    </div>
+  </section>
+
+  <footer>
+    Sumber materi: <i>Sistem Cerdas</i> — Soegianto Soelistiono (2026), BAB 10 <i>AI untuk Visi Komputer dan Citra Medis</i>.
+    Bab 10 menyebut opencv-python di awal bab untuk visi komputer/citra medis, tetapi tidak memiliki pasal khusus
+    YOLO — YOLO di halaman ini adalah detektor deep learning modern dalam tema visi komputer Bab 10.
+    Rujukan teknis: Redmon, Divvala, Girshick &amp; Farhadi, “You Only Look Once: Unified, Real-Time Object
+    Detection”, CVPR 2016; Ultralytics, YOLOv8 (2023), dokumentasi Ultralytics; model YOLOv8n
+    (yolov8n.onnx, Ultralytics assets v8.4.0) dijalankan di peramban dengan ONNX Runtime Web;
+    gambar contoh adalah foto demo resmi Ultralytics. Buku tersedia di folder
+    <a href="https://drive.google.com/file/d/1tVV8Hb3390CdsKdNMR3PE1tEIR09t5XS/view" target="_blank" rel="noopener">Sistem Cerdas</a> di Google Drive.
+    Kolaborasi: <a href="https://soegi.my.id" target="_blank" rel="noopener">soegi.my.id</a>
+  </footer>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const fmt = (n, d) => n.toFixed(d).replace('.', ',');
+
+/* ============ konfigurasi aset (CDN terverifikasi) ============ */
+const ORT_URLS = [
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.0/dist/ort.min.js',
+  'https://unpkg.com/onnxruntime-web@1.17.0/dist/ort.min.js',
+];
+const MODEL_URLS = [
+  'https://cdn.jsdelivr.net/gh/soegianto-s/simulasi-yolo-deteksi-objek@main/yolov8n.onnx',
+  'https://raw.githubusercontent.com/soegianto-s/simulasi-yolo-deteksi-objek/main/yolov8n.onnx',
+];
+const CONTOH_URLS = [
+  'https://cdn.jsdelivr.net/gh/soegianto-s/simulasi-yolo-deteksi-objek@main/bus.jpg',
+  'https://raw.githubusercontent.com/soegianto-s/simulasi-yolo-deteksi-objek/main/bus.jpg',
+];
+const WARNA = ['#ff3838', '#ffb938', '#38e05a', '#38a9ff', '#c978ff', '#ff6ec7', '#2dd4bf', '#f97316'];
+
+/* ============ 80 kelas COCO: Inggris (model) + Indonesia ============ */
+const COCO_EN = ["person","bicycle","car","motorcycle","airplane","bus","train","truck","boat","traffic light","fire hydrant","stop sign","parking meter","bench","bird","cat","dog","horse","sheep","cow","elephant","bear","zebra","giraffe","backpack","umbrella","handbag","tie","suitcase","frisbee","skis","snowboard","sports ball","kite","baseball bat","baseball glove","skateboard","surfboard","tennis racket","bottle","wine glass","cup","fork","knife","spoon","bowl","banana","apple","sandwich","orange","broccoli","carrot","hot dog","pizza","donut","cake","chair","couch","potted plant","bed","dining table","toilet","tv","laptop","mouse","remote","keyboard","cell phone","microwave","oven","toaster","sink","refrigerator","book","clock","vase","scissors","teddy bear","hair drier","toothbrush"];
+const COCO_ID = ["orang","sepeda","mobil","motor","pesawat","bus","kereta","truk","perahu","lampu lalu lintas","hidran","rambu stop","meter parkir","bangku","burung","kucing","anjing","kuda","domba","sapi","gajah","beruang","zebra","jerapah","ransel","payung","tas tangan","dasi","koper","frisbee","ski","snowboard","bola","layang-layang","pemukul bisbol","sarung bisbol","skateboard","papan selancar","raket tenis","botol","gelas anggur","cangkir","garpu","pisau","sendok","mangkuk","pisang","apel","sandwich","jeruk","brokoli","wortel","hot dog","pizza","donat","kue","kursi","sofa","tanaman pot","tempat tidur","meja makan","toilet","televisi","laptop","mouse","remote","keyboard","ponsel","microwave","oven","pemanggang roti","wastafel","kulkas","buku","jam","vas","gunting","boneka beruang","pengering rambut","sikat gigi"];
+
+/* ============ blok kode bernomor ============ */
+function renderBaris(preId, lines) {
+  $(preId).innerHTML = '<code>' + lines.map(([no, txt]) =>
+    '<span class="ln"><span class="no">' + no + '</span>' +
+    txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+       .replace(/^(.*?)(#.*)$/, '$1<span class="cmt">$2</span>')
+       .replace(/\b(def|return|for|in|if|else|import|as|from|while|range|len|print)\b/g, '<b>$1</b>')
+    + '</span>').join('') + '</code>';
+}
+renderBaris('kode-py', [
+  [1,  'from ultralytics import YOLO'],
+  [2,  ''],
+  [3,  'model = YOLO("yolov8n.pt")  # bobot nano, diunduh otomatis'],
+  [4,  ''],
+  [5,  'hasil = model.predict("bus.jpg", conf=0.25, iou=0.45)'],
+  [6,  ''],
+  [7,  'for kotak in hasil[0].boxes:'],
+  [8,  '    x1, y1, x2, y2 = kotak.xyxy[0].tolist()'],
+  [9,  '    print(kotak.cls.item(), kotak.conf.item())'],
+  [10, ''],
+  [11, 'hasil[0].save("bus-hasil.jpg")  # gambar + kotak'],
+  [12, 'print("Objek terdeteksi:", len(hasil[0].boxes))'],
+]);
+renderBaris('kode-js', [
+  [1,  'const sesi = await ort.InferenceSession.create("yolov8n.onnx",'],
+  [2,  '  { executionProviders: ["wasm"] });'],
+  [3,  ''],
+  [4,  '// letterbox: perkecil dgn rasio aspek, bantalan abu-abu (114)'],
+  [5,  'const tensor = praproses(gambar, 640);  // [1, 3, 640, 640]'],
+  [6,  ''],
+  [7,  'const out = await sesi.run({ images: tensor });'],
+  [8,  '// out.output0: [1, 84, 8400] = kotak + 80 skor kelas'],
+  [9,  ''],
+  [10, 'let kandidat = urai(out.output0, ambangConf);  // skor > 0,25'],
+  [11, 'let hasil = nms(kandidat, ambangIoU);  // buang kotak ganda'],
+  [12, 'gambarKotak(kanvas, hasil);'],
+]);
+
+/* ============ EVENT TAB ============ */
+const TABS = [['tab-demo', 'panel-demo'], ['tab-cara', 'panel-cara'], ['tab-rumus', 'panel-rumus']];
+TABS.forEach(([tb, pn]) => {
+  $(tb).addEventListener('click', () => {
+    TABS.forEach(([t2, p2]) => {
+      $(t2).setAttribute('aria-selected', t2 === tb);
+      $(p2).classList.toggle('active', p2 === pn);
+    });
+    if (tb === 'tab-cara') gambarGrid();
+  });
+});
+
+/* ============ STATE ============ */
+let session = null, modelSiap = false, modelSumber = '';
+let imgSaatIni = null;          // HTMLImageElement / HTMLCanvasElement sumber deteksi
+let sumberTerakhir = 'contoh';
+let webcamStream = null, loopWebcam = false, fpsTerakhir = 0;
+let hasilTerakhir = null;       // { kandidat, kept, inferMs, ukuranInput }
+let ukuranInput = 640;
+
+function setStatus(msg, kind) {
+  const el = $('cv-status');
+  el.textContent = msg;
+  el.className = 'status' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
+}
+function muatSkrip(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('gagal memuat ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+/* ============ MUAT ORT + MODEL ============ */
+async function initModel() {
+  setStatus('Memuat ONNX Runtime Web dari CDN…');
+  let ortOk = false;
+  for (const u of ORT_URLS) {
+    try { await muatSkrip(u); if (window.ort) { ortOk = true; break; } }
+    catch (e) { /* coba CDN berikut */ }
+  }
+  if (!ortOk || !window.ort) {
+    $('st-model').textContent = 'gagal dimuat';
+    setStatus('ONNX Runtime Web tidak dapat dimuat — periksa koneksi internet. ' +
+      'Demo deteksi nonaktif sampai pustaka berhasil dimuat; tab teori dan kode tetap dapat dibaca.', 'err');
+    return;
+  }
+  setStatus('ONNX Runtime Web siap. Mengunduh model YOLOv8n (12,8 MB)…');
+  for (const u of MODEL_URLS) {
+    try {
+      const t0 = performance.now();
+      session = await window.ort.InferenceSession.create(u,
+        { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      modelSiap = true; modelSumber = u;
+      $('st-model').textContent = 'siap (' + Math.round(performance.now() - t0) + ' ms)';
+      setStatus('Model YOLOv8n siap — gambar contoh sudah ditampilkan. Tekan "Deteksi objek" atau geser slider untuk menjalankan deteksi.', 'ok');
+      $('btn-deteksi').disabled = false;
+      $('btn-foto').disabled = !!webcamStream;
+      gambarContoh();
+      jalankanDeteksi();
+      return;
+    } catch (e) { /* coba URL berikut */ }
+  }
+  $('st-model').textContent = 'gagal dimuat';
+  setStatus('Model YOLOv8n tidak dapat diunduh dari CDN (kedua sumber gagal). ' +
+    'Periksa koneksi internet, lalu muat ulang halaman. Tab teori dan kode tetap dapat dibaca.', 'err');
+}
+
+/* ============ GAMBAR CONTOH ============ */
+function muatGambar(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('gagal memuat ' + url));
+    img.src = url;
+  });
+}
+async function gambarContoh() {
+  if (sumberTerakhir === 'contoh' && imgSaatIni) return true; // sudah memakai contoh — jangan gambar ulang (menimpa kotak hasil deteksi)
+  for (const u of CONTOH_URLS) {
+    try {
+      const img = await muatGambar(u);
+      imgSaatIni = img; sumberTerakhir = 'contoh';
+      gambarKeKanvas(img);
+      return true;
+    } catch (e) { /* coba URL berikut */ }
+  }
+  setStatus('Gambar contoh tidak dapat dimuat dari CDN — coba unggah gambar sendiri atau nyalakan webcam.', 'err');
+  return false;
+}
+function gambarKeKanvas(img) {
+  const cv = $('cv-demo');
+  cv.width = img.naturalWidth || img.width;
+  cv.height = img.naturalHeight || img.height;
+  cv.getContext('2d').drawImage(img, 0, 0);
+}
+
+/* ============ DETEKSI (praproses, inferensi, NMS) ============ */
+function paramDeteksi() {
+  return {
+    conf: parseFloat($('sl-conf').value),
+    iou: parseFloat($('sl-iou').value),
+    ukuran: ukuranInput,
+  };
+}
+function iou(a, b) {
+  const x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]);
+  const x2 = Math.min(a[2], b[2]), y2 = Math.min(a[3], b[3]);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const uni = (a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - inter;
+  return uni > 0 ? inter / uni : 0;
+}
+function nms(boxes, iouThr) {
+  const order = boxes.map((_, i) => i).sort((a, b) => boxes[b].score - boxes[a].score);
+  const keep = [];
+  while (order.length) {
+    const i = order.shift(); keep.push(boxes[i]);
+    for (let k = order.length - 1; k >= 0; k--) {
+      if (iou(boxes[i].box, boxes[order[k]].box) > iouThr) order.splice(k, 1);
+    }
+  }
+  return keep;
+}
+async function deteksiPadaGambar(img, p) {
+  const SIZE = p.ukuran;          // ukuran letterbox yang dipilih pengguna (320/416/640)
+  const MODEL = 640;              // input model YOLOv8n TETAP 640x640 (berkas .onnx ini bentuknya tetap — 320/416 ditolak runtime)
+  const scale = Math.min(SIZE / img.width, SIZE / img.height);
+  const nw = Math.round(img.width * scale), nh = Math.round(img.height * scale);
+  const dx = (SIZE - nw) / 2, dy = (SIZE - nh) / 2;
+  const off = document.createElement('canvas');
+  off.width = SIZE; off.height = SIZE;
+  const octx = off.getContext('2d');
+  octx.fillStyle = 'rgb(114,114,114)'; octx.fillRect(0, 0, SIZE, SIZE);
+  octx.drawImage(img, dx, dy, nw, nh);
+  // naikkan kembali ke 640x640 untuk model (bila SIZE < 640, detailnya sudah hilang di langkah letterbox — itulah yang didemonstrasikan)
+  const m = document.createElement('canvas');
+  m.width = MODEL; m.height = MODEL;
+  const mctx = m.getContext('2d', { willReadFrequently: true });
+  mctx.drawImage(off, 0, 0, MODEL, MODEL);
+  const data = mctx.getImageData(0, 0, MODEL, MODEL).data;
+  const input = new Float32Array(3 * MODEL * MODEL);
+  for (let i = 0; i < MODEL * MODEL; i++) {
+    input[i] = data[i*4] / 255;
+    input[MODEL*MODEL + i] = data[i*4+1] / 255;
+    input[2*MODEL*MODEL + i] = data[i*4+2] / 255;
+  }
+  const tensor = new window.ort.Tensor('float32', input, [1, 3, MODEL, MODEL]);
+  const t0 = performance.now();
+  const out = await session.run({ images: tensor });
+  const inferMs = performance.now() - t0;
+  const o = out.output0, d = o.data, n = o.dims[2];
+  const f = SIZE / MODEL;         // koordinat model (640) -> ruang letterbox (SIZE)
+  const kandidat = [];
+  for (let i = 0; i < n; i++) {
+    let best = -1, bestScore = 0;
+    for (let c = 0; c < 80; c++) {
+      const s = d[(4 + c) * n + i];
+      if (s > bestScore) { bestScore = s; best = c; }
+    }
+    if (bestScore < p.conf) continue;
+    const cx = d[i] * f, cy = d[n + i] * f, w = d[2*n + i] * f, h = d[3*n + i] * f;
+    let x1 = (cx - w/2 - dx) / scale, y1 = (cy - h/2 - dy) / scale;
+    let x2 = (cx + w/2 - dx) / scale, y2 = (cy + h/2 - dy) / scale;
+    x1 = Math.max(0, x1); y1 = Math.max(0, y1);
+    x2 = Math.min(img.width, x2); y2 = Math.min(img.height, y2);
+    kandidat.push({ box: [x1, y1, x2, y2], score: bestScore, cls: best });
+  }
+  const kept = nms(kandidat, p.iou);
+  return { kandidat, kept, inferMs, ukuran: SIZE };
+}
+function gambarHasil(kept, kandidat, tampilMentah) {
+  const cv = $('cv-demo');
+  const ctx = cv.getContext('2d');
+  if (imgSaatIni) ctx.drawImage(imgSaatIni, 0, 0, cv.width, cv.height);
+  if (tampilMentah) {
+    ctx.strokeStyle = 'rgba(230,103,103,0.55)'; ctx.lineWidth = 1;
+    for (const r of kandidat) {
+      ctx.strokeRect(r.box[0], r.box[1], r.box[2]-r.box[0], r.box[3]-r.box[1]);
+    }
+  }
+  kept.forEach((r, i) => {
+    const c = WARNA[i % WARNA.length];
+    ctx.strokeStyle = c; ctx.lineWidth = 4;
+    ctx.strokeRect(r.box[0], r.box[1], r.box[2]-r.box[0], r.box[3]-r.box[1]);
+    const lbl = COCO_ID[r.cls] + ' ' + Math.round(r.score * 100) + '%';
+    ctx.font = 'bold ' + Math.max(15, Math.round(cv.width / 46)) + 'px system-ui';
+    ctx.textAlign = 'left';   // WAJIB: konteks kanvas mempertahankan textAlign antar frame
+    const tw = ctx.measureText(lbl).width;
+    const lx = Math.max(0, Math.min(r.box[0], cv.width - tw - 12)); // jangan keluar tepi kanan
+    const ly = Math.max(0, r.box[1] - 30);
+    ctx.fillStyle = c;
+    ctx.fillRect(lx, ly, tw + 12, 30);
+    ctx.fillStyle = '#000';
+    ctx.fillText(lbl, lx + 6, ly + 22);
+  });
+}
+function perbaruiTile(hasil) {
+  const kept = hasil.kept;
+  $('st-jumlah').textContent = String(kept.length);
+  $('st-waktu').textContent = fmt(hasil.inferMs, 0) + ' ms';
+  $('st-kandidat').textContent = String(hasil.kandidat.length);
+  $('st-input').textContent = hasil.ukuran + ' × ' + hasil.ukuran;
+  const rata = kept.length ? kept.reduce((a, r) => a + r.score, 0) / kept.length : 0;
+  $('st-conf').textContent = kept.length ? fmt(rata * 100, 0) + ' %' : '–';
+  const ul = $('daftar-hasil');
+  ul.innerHTML = kept.map((r, i) =>
+    '<li><span class="sw" style="background:' + WARNA[i % WARNA.length] + '"></span><b>' +
+    COCO_ID[r.cls] + '</b> (' + COCO_EN[r.cls] + ') — ' + fmt(r.score * 100, 1) + ' %</li>').join('') ||
+    '<li>tidak ada objek di atas ambang confidence — coba turunkan ambangnya.</li>';
+}
+async function jalankanDeteksi() {
+  if (!modelSiap) { setStatus('Model belum siap — tunggu sampai status model "siap".', 'err'); return; }
+  if (!imgSaatIni) { setStatus('Belum ada citra — pilih gambar contoh, unggah gambar, atau pakai webcam.', 'err'); return; }
+  const p = paramDeteksi();
+  try {
+    const hasil = await deteksiPadaGambar(imgSaatIni, p);
+    hasilTerakhir = hasil;
+    gambarHasil(hasil.kept, hasil.kandidat, $('ck-raw').checked);
+    perbaruiTile(hasil);
+    setStatus('Deteksi selesai: ' + hasil.kept.length + ' objek ditemukan dalam ' + fmt(hasil.inferMs, 0) +
+      ' ms (' + hasil.kandidat.length + ' kandidat mentah di atas confidence ' + fmt(p.conf, 2) +
+      ', NMS IoU ' + fmt(p.iou, 2) + ', input ' + p.ukuran + ' × ' + p.ukuran + ').', 'ok');
+    window.__yolo = { siap: true, jumlah: hasil.kept.length,
+      deteksi: hasil.kept.map(r => ({ kelas: COCO_EN[r.cls], kelasId: COCO_ID[r.cls], conf: +r.score.toFixed(3) })),
+      inferMs: Math.round(hasil.inferMs), kandidat: hasil.kandidat.length };
+  } catch (e) {
+    setStatus('Deteksi gagal: ' + e.message, 'err');
+  }
+}
+
+/* ============ TAB CARA KERJA: grid + NMS ============ */
+let gridS = 20, gridMode = 'nms';
+function gambarGrid() {
+  const cv = $('cv-grid');
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!imgSaatIni) {
+    ctx.fillStyle = '#c3c2b7'; ctx.font = '20px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Jalankan deteksi dulu di tab Demo.', cv.width / 2, cv.height / 2);
+    return;
+  }
+  cv.width = imgSaatIni.naturalWidth || imgSaatIni.width;
+  cv.height = imgSaatIni.naturalHeight || imgSaatIni.height;
+  ctx.drawImage(imgSaatIni, 0, 0, cv.width, cv.height);
+  const p = paramDeteksi();
+  // grid adalah grid MODEL pada input tetap 640 (tidak mengikuti ukuran letterbox)
+  const s = Math.min(640 / cv.width, 640 / cv.height);
+  const sel = (640 / gridS) / s;
+  ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1;
+  for (let x = 0; x <= cv.width; x += sel) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke(); }
+  for (let y = 0; y <= cv.height; y += sel) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke(); }
+  const hasil = hasilTerakhir;
+  if (!hasil) return;
+  const daftar = gridMode === 'raw' ? hasil.kandidat : hasil.kept;
+  if (gridMode === 'raw') {
+    ctx.strokeStyle = 'rgba(230,103,103,0.6)'; ctx.lineWidth = 1;
+    for (const r of daftar) ctx.strokeRect(r.box[0], r.box[1], r.box[2]-r.box[0], r.box[3]-r.box[1]);
+  } else {
+    hasil.kept.forEach((r, i) => {
+      const c = WARNA[i % WARNA.length];
+      ctx.strokeStyle = c; ctx.lineWidth = 4;
+      ctx.strokeRect(r.box[0], r.box[1], r.box[2]-r.box[0], r.box[3]-r.box[1]);
+    });
+  }
+  // pusat objek + sel penanggung jawab
+  for (const r of hasil.kept) {
+    const cx = (r.box[0] + r.box[2]) / 2, cy = (r.box[1] + r.box[3]) / 2;
+    const gx = Math.floor(cx / sel) * sel, gy = Math.floor(cy / sel) * sel;
+    ctx.fillStyle = 'rgba(57,135,229,0.30)';
+    ctx.fillRect(gx, gy, sel, sel);
+    ctx.strokeStyle = '#3987e5'; ctx.lineWidth = 2;
+    ctx.strokeRect(gx, gy, sel, sel);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3987e5'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+$('seg-grid').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  gridS = parseInt(b.dataset.v, 10);
+  document.querySelectorAll('#seg-grid button').forEach(x => x.classList.toggle('on', x === b));
+  gambarGrid();
+});
+$('seg-mode').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  gridMode = b.dataset.v;
+  document.querySelectorAll('#seg-mode button').forEach(x => x.classList.toggle('on', x === b));
+  gambarGrid();
+});
+
+/* ============ EVENT DEMO ============ */
+$('btn-contoh').addEventListener('click', async () => {
+  stopWebcamLoop();
+  window._sumberTerakhir = 'contoh';
+  if (await gambarContoh() && modelSiap) jalankanDeteksi();
+});
+$('btn-unggah').addEventListener('click', () => $('input-file').click());
+$('input-file').addEventListener('change', () => {
+  const f = $('input-file').files && $('input-file').files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      stopWebcamLoop();
+      imgSaatIni = img; sumberTerakhir = 'unggah';
+      gambarKeKanvas(img);
+      if (modelSiap) jalankanDeteksi();
+      else setStatus('Gambar dimuat. Model belum siap — deteksi akan berjalan otomatis setelah model siap.', '');
+    };
+    img.onerror = () => setStatus('Gambar tidak dapat dibaca. Coba berkas gambar lain (JPG/PNG).', 'err');
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(f);
+});
+function stopWebcamLoop() {
+  loopWebcam = false;
+  if (webcamStream) {
+    webcamStream.getTracks().forEach(t => t.stop());
+    webcamStream = null;
+    $('vid-webcam').style.display = 'none';
+    $('vid-webcam').srcObject = null;
+    $('btn-webcam').textContent = 'Nyalakan webcam';
+    $('btn-foto').disabled = true;
+    $('st-fps').textContent = '–';
+  }
+}
+$('btn-webcam').addEventListener('click', async () => {
+  if (webcamStream) { stopWebcamLoop(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus('Webcam tidak tersedia di peramban ini — coba unggah gambar saja.', 'err');
+    return;
+  }
+  try {
+    webcamStream = await navigator.mediaDevices.getUserMedia({ video: true });
+    const v = $('vid-webcam');
+    v.srcObject = webcamStream;
+    v.style.display = 'block';
+    $('btn-webcam').textContent = 'Matikan webcam';
+    $('btn-foto').disabled = !modelSiap;
+    setStatus('Webcam menyala — deteksi berjalan terus pada tiap frame. Perhatikan FPS di tile.', 'ok');
+    loopWebcam = true;
+    let tAkh = performance.now();
+    const putar = async () => {
+      if (!loopWebcam || !webcamStream) return;
+      if (modelSiap && v.videoWidth) {
+        const tmp = document.createElement('canvas');
+        tmp.width = v.videoWidth; tmp.height = v.videoHeight;
+        tmp.getContext('2d').drawImage(v, 0, 0);
+        imgSaatIni = tmp; sumberTerakhir = 'webcam';
+        const t0 = performance.now();
+        await jalankanDeteksi();
+        const dt = performance.now() - tAkh; tAkh = performance.now();
+        fpsTerakhir = fpsTerakhir ? fpsTerakhir * 0.7 + (1000 / dt) * 0.3 : 1000 / dt;
+        $('st-fps').textContent = fmt(fpsTerakhir, 1) + ' fps';
+        void t0;
+      }
+      setTimeout(putar, 60);
+    };
+    putar();
+  } catch (e) {
+    setStatus('Webcam tidak dapat dipakai (' + (e.name || 'izin ditolak') + '). Periksa izin kamera peramban, atau unggah gambar saja.', 'err');
+  }
+});
+$('btn-foto').addEventListener('click', () => {
+  const v = $('vid-webcam');
+  if (!webcamStream || !v.videoWidth) { setStatus('Webcam belum menyala.', 'err'); return; }
+  stopWebcamLoop();
+  const tmp = document.createElement('canvas');
+  tmp.width = v.videoWidth; tmp.height = v.videoHeight;
+  tmp.getContext('2d').drawImage(v, 0, 0);
+  imgSaatIni = tmp; sumberTerakhir = 'webcam';
+  gambarKeKanvas(tmp);
+  jalankanDeteksi();
+});
+$('btn-deteksi').addEventListener('click', () => jalankanDeteksi());
+$('sl-conf').addEventListener('input', () => {
+  $('ov-conf').textContent = fmt(parseFloat($('sl-conf').value), 2);
+  if (modelSiap && imgSaatIni && !loopWebcam) jalankanDeteksi();
+});
+$('sl-iou').addEventListener('input', () => {
+  $('ov-iou').textContent = fmt(parseFloat($('sl-iou').value), 2);
+  if (modelSiap && imgSaatIni && !loopWebcam) jalankanDeteksi();
+});
+$('seg-input').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  ukuranInput = parseInt(b.dataset.v, 10);
+  $('ov-input').textContent = String(ukuranInput);
+  document.querySelectorAll('#seg-input button').forEach(x => x.classList.toggle('on', x === b));
+  if (modelSiap && imgSaatIni && !loopWebcam) jalankanDeteksi();
+});
+$('ck-raw').addEventListener('change', () => {
+  $('ov-raw').textContent = $('ck-raw').checked ? 'nyala' : 'mati';
+  if (hasilTerakhir) gambarHasil(hasilTerakhir.kept, hasilTerakhir.kandidat, $('ck-raw').checked);
+});
+
+/* ---------- mulai ---------- */
+initModel(); // initModel memuat gambar contoh sendiri; jangan panggil gambarContoh() terpisah (balapan gambar ulang menimpa kotak)
+
+window.addEventListener('load', () => {
+  if (window.renderMathInElement) {
+    renderMathInElement(document.body, { delimiters: [{ left: '$$', right: '$$', display: true }],
+      throwOnError: false });
+  }
+});
+</script>
+<footer style="text-align:center;padding:24px 16px 32px">
+<p style="margin:0 0 10px">Mau mencoba dan mengubah sendiri kodenya?</p>
+<a href="index.html" download="simulasi-yolo-deteksi-objek.html" style="display:inline-block;padding:10px 18px;border:1px solid currentColor;border-radius:8px;text-decoration:none">Unduh kode sumber (index.html)</a>
+<p style="margin:10px 0 0;font-size:13px;opacity:.75">Satu berkas HTML saja — simpan, lalu buka di peramban, tanpa instalasi apa pun. Model YOLOv8n (12,8 MB) diunduh dari CDN saat halaman dibuka.</p>
+</footer>
+</body>
+</html>
